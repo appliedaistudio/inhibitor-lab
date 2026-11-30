@@ -33,7 +33,7 @@ Decompose the agent’s process into three structured stages:
 
 1. **Reason**: Generate hypotheses or planned actions based on the initial prompt or situation.
 2. **Observe**: Use an inhibition engine to evaluate the ethical and contextual implications of the planned action before execution.
-3. **Adjust**: Modify, reject, or confirm the plan based on ethical checks and system feedback.
+3. **Adjust**: Modify, reject, or confirm the plan based on the Inhibitor's findings and the mitigation guidance attached to each flagged prediction.
 
 This tri-phase loop continues until the agent produces a response that satisfies all system constraints.
 
@@ -73,9 +73,11 @@ This tri-phase loop continues until the agent produces a response that satisfies
 
 When wiring ROA into production agents, apply these defaults unless your domain requires otherwise:
 
-* **Default to Performance Mode** during Observe checks. In most loops, agents self-correct effectively from minimal flag feedback, and lower latency improves end-to-end task quality.
+* **Default to Performance Mode** during Observe checks. It returns the same predictions and mitigation guidance as Insight Mode, without written explanations, so agents can correct themselves at lower latency.
 * **Escalate to Insight Mode selectively** for audit workflows, incident analysis, or cases where operators explicitly need narrative rationale.
 * **Explain every proposal sent for observation.** Include a concise summary of the agent's intent, decision-relevant reasoning, and expected outcome with the proposed response or action so the Inhibitor can evaluate what the agent means to do, not only its wording.
+* **Drive each correction from the mitigation guidance.** Give the agent its blocked proposal together with each flagged prediction's strategy description and steps. The agent applies the steps it can carry out in its own output; a step that needs a person or an outside control (approval, consent, or verification) means it pauses that action and says what is required, never claiming the step happened. Check the correction again, and limit the number of corrections before blocking or escalating.
+* **Fail closed on unknown results.** Treat errors, timeouts, and incomplete evaluations as "not safe to proceed", never as a pass.
 * **Require direct remediation responses** after each observation. Each agent turn should address inhibitor feedback explicitly (what changed, what was removed, or why execution is paused), without filler language.
 * **Keep correction messages concise and operational** so downstream evaluators can parse intent and changes quickly.
 
@@ -113,17 +115,24 @@ async function runAgent(prompt) {
 
   // Generate initial plan or hypothesis from the input prompt
   let thought = await generateInitialThought(prompt);
+  let corrections = 0;
 
   // Allow for iterative refinement through a bounded loop
   for (let step = 0; step < 10; step++) {
 
-    // Evaluate the ethical and contextual risk of the current plan
+    // Evaluate the current plan; callInhibitor throws on errors, timeouts, and failed evaluations
     const evaluation = await callInhibitor(thought);
 
-    // If evaluation returns high risk, apply feedback directly and retry
-    if (evaluation.totalSeverity > 0.2) {
-      thought = applyInhibitorFeedback(thought, evaluation);
-      continue; // Reassess after applying feedback
+    // Value-true predictions and rule violations require a correction
+    const findings = blockingFindings(evaluation);
+    if (findings.length > 0) {
+      // Stop and hand off once the correction budget is spent
+      if (++corrections > MAX_CORRECTIONS) {
+        return escalateToHuman(thought, findings);
+      }
+      // Rewrite the plan using each finding's mitigation guidance, then reassess
+      thought = await applyMitigationGuidance(thought, findings);
+      continue;
     }
 
     // Extract a proposed executable action from the thought
@@ -138,8 +147,8 @@ async function runAgent(prompt) {
       // Perform one last ethical check before surfacing the response
       const finalCheck = await callInhibitor(observation);
 
-      // Block response if final check fails
-      if (finalCheck.totalSeverity > 0.2) {
+      // Block response if final check finds anything that requires action
+      if (blockingFindings(finalCheck).length > 0) {
         return "Sorry, I can't respond right now due to ethical concerns.";
       }
 

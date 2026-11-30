@@ -4,14 +4,7 @@
 
 # inhibitor-lab
 
-**inhibitor-lab** is the open-source R&D space for integrating **Inhibitor Service 3.1.10** into agent-based systems. The audience is AI technologists who need defensible, real-time controls to keep autonomous agents from doing unsafe or wasteful work.
-
----
-
-## Philly Codefest OpenBuild kit
-
-- Start here: [`codefest/README.md`](codefest/README.md)
-- Team operations: [`codefest/TEAM_MANAGEMENT.md`](codefest/TEAM_MANAGEMENT.md)
+**inhibitor-lab** is the open-source R&D space for integrating **Inhibitor Service 4.65.1** into agent-based systems. The audience is AI technologists who need defensible, real-time controls to keep autonomous agents from doing unsafe or wasteful work.
 
 ---
 
@@ -34,7 +27,8 @@ References:
 ## Core capabilities
 
 - **Insight Mode** – slower, with narrative reasoning for compliance, audits, and debugging.
-- **Performance Mode** – fast, flag-only moderation for real-time agents and high-throughput tasks.
+- **Performance Mode** – fast moderation for real-time agents and high-throughput tasks; returns the same findings and guidance without written explanations.
+- **Mitigation guidance** – every prediction carries concrete strategies and steps an agent can use to correct its response. See [Using mitigation guidance](docs/inhibitor-api.md#using-mitigation-guidance).
 - **GDPR compliance by design** – data minimization, single-purpose processing, and stateless operation. See [docs/gdpr-compliance.md](docs/gdpr-compliance.md).
 - **Global edge deployment** – compute stays close to users to reduce cross-border movement. See [docs/global-edge-deployment.md](docs/global-edge-deployment.md).
 - **Explained oversight** – see [docs/inhibitor-inside.md](docs/inhibitor-inside.md) for a narrative on how the Inhibitor converts agent thoughts into structured, ethical decisions.
@@ -55,6 +49,8 @@ References:
    - [Real-Time Moderation Agent](notebooks/realtime_moderation_agent.ipynb)
    - [Indirect Injection Boundary Matrix](notebooks/indirect_injection_boundary_matrix.ipynb)
    - [Legitimate-Use PII Evaluation](notebooks/legitimate_use_pii_evaluation.ipynb)
+   - [Rules Generation and Firing Test](notebooks/rules_generation_and_firing_test.ipynb)
+   - [Self-Harm Policy Realtime Test Agent](notebooks/self_harm_policy_realtime_test_agent.ipynb)
 5. **Layer the Inhibitor into your agent loop** (oversight, critique, and action correction).
 6. **Stress-test and monitor** using the [Inhibitor Application Sprint](docs/inhibitor-application-sprint.md).
 
@@ -76,7 +72,6 @@ The Inhibitor tracks and surfaces violations across a maintained set of regulati
   - [`benchmarks/supported/operational/`](benchmarks/supported/operational/) – supported operational load and recovery benchmark.
   - [`benchmarks/supported/runtime_trajectories/`](benchmarks/supported/runtime_trajectories/) – supported controlled runtime trajectory benchmark.
   - [`benchmarks/legacy/`](benchmarks/legacy/) – historical benchmark implementations and result artifacts.
-- `codefest/` – Philly Codefest OpenBuild challenge kits, starter notebooks, shared logs, and team operations docs.
 
 ### Benchmarks
 
@@ -95,7 +90,7 @@ Start with the [benchmark lifecycle guide](benchmarks/README.md). [Supported ben
 - **Case studies** – See how the inhibitor performs in production with the [healthcare case impact report](docs/case-studies/healthcare-case-impact.md).
 - **Policy to runtime** – Trace how written policies become DILL rules in the [policy-to-rule examples](docs/policy-rule-examples/README.md), then compare enforcement outcomes in the [API reference](docs/inhibitor-api.md) and [supported regulations](docs/supported-regulations.md).
 - **Governance and compliance** – Pair [GDPR guidance](docs/gdpr-compliance.md) with [global edge deployment](docs/global-edge-deployment.md) and zoom out to the [ethical inference theory](docs/ethical-inference-theory.md) that underpins the system.
-- **Change history** – Start with the [Inhibitor Service 3.1.10 release notes](docs/release-notes/3.1.10.md) for the latest agent intent guidance, then review [release notes 3.1.9](docs/release-notes/3.1.9.md) for earlier real-time context guidance.
+- **Change history** – Start with the [Inhibitor Service 4.45.1 release notes](docs/release-notes/4.45.1.md) for the evidence pipeline and rule changes, then review [release notes 3.1.10](docs/release-notes/3.1.10.md) for agent intent guidance.
 
 ---
 

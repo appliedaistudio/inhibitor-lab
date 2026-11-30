@@ -125,7 +125,8 @@ permission during text cleanup.
 ## 3. Keep live checks fast and predictable
 
 Use `performance` mode for checks that block a live response. It avoids the extra work
-needed to produce detailed, human-readable explanations.
+needed to produce detailed, human-readable explanations, but still returns the mitigation
+guidance attached to each prediction.
 
 Use `insight` mode with `diagnostic: true` for rule development, incident review, offline
 testing, and sampled audits. These details are useful to people studying a decision, but
@@ -143,11 +144,13 @@ live application.
 
 ## 4. Let application code make and enforce decisions
 
-The Inhibitor returns findings, rule IDs, and reasons. It does not authenticate a user,
+The Inhibitor returns findings, rule IDs, reasons, and mitigation guidance for each prediction. It does not authenticate a user,
 authorize a tool, hide a field, undo a change, or transfer a call. The host application
 must do that work with normal, testable code.
 
-Maintain a versioned table that maps reviewed rule IDs and result states to fixed actions.
+Maintain a versioned table that maps reviewed rule IDs, prediction keys, and result states to
+fixed actions. Mitigation strategy IDs are stable, so the table can also map them to approved
+responses.
 Never let free-form model text approve a tool call. The application must continue to own:
 
 - identity checks and consent records;
@@ -170,7 +173,8 @@ for every result before launch:
 
 - **Allowed:** Continue after all other required checks pass.
 - **Inhibited:** Use the fixed action mapped to the finding.
-- **Indeterminate:** Handle a timeout or malformed response without guessing.
+- **Indeterminate:** Handle a timeout, malformed response, or `invalid` rule result without
+  guessing. An `invalid` rule means the rules stored for the key need regenerating.
 - **Degraded:** Apply policy when observation selection fails.
 - **Unavailable:** Apply policy when the service or one of its dependencies fails.
 
@@ -185,7 +189,8 @@ Do one required check at each boundary. Do not keep generating, checking, and re
 while the user waits. An open-ended loop creates unpredictable delay and can still fail to
 produce a safe answer.
 
-When a voice reply is inhibited, choose one fixed response:
+When a voice reply is inhibited, choose one fixed response. The mitigation guidance on the
+inhibiting predictions helps decide which one fits:
 
 - play a short, pre-approved message;
 - ask one focused question;
@@ -194,6 +199,11 @@ When a voice reply is inhibited, choose one fixed response:
 
 Longer reflection and repeated correction can run later in an offline review or in a
 channel where response time is less important.
+
+A chat channel with a looser time budget can allow a small, fixed number of rewrites guided
+by the mitigation guidance, then block and escalate. The
+[Real-Time Moderation Agent](../notebooks/realtime_moderation_agent.ipynb) notebook shows this
+chat pattern with up to three rewrites. It is a chat demo, not a pattern for live voice.
 
 ## 7. Run independent work in parallel, but stop at gates
 

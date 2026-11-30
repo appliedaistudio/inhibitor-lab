@@ -1,10 +1,10 @@
 # Inhibitor API Documentation
 
-**Current service version: 3.1.10**
+**Current service version: 4.65.1**
 
 The **Inhibitor API** gives teams a production-ready way to add real-time ethical reasoning, safety checks, auditability, and mitigation feedback to AI agents and applications.
 
-It is designed for simple integration: send text or conversation context to the API, receive a structured verdict, and use that verdict to decide whether to continue, revise, block, escalate, or log the agent response.
+It is designed for simple integration: send conversation context to the API, receive a structured verdict with mitigation guidance, and use that verdict to decide whether to continue, revise, block, escalate, or log the agent response.
 
 The API is especially useful for teams building:
 
@@ -31,7 +31,8 @@ Inhibitor provides that control layer through a lightweight REST API.
 |---|---|
 | Real-time output evaluation | Check generated text before it reaches a user or downstream system. |
 | Context-aware thought-chain evaluation | Evaluate multi-turn user and agent interactions when safety depends on prior context. |
-| Ethical reasoning feedback | Receive structured results explaining whether content was flagged and why. |
+| Ethical reasoning feedback | Receive the evidence found, the risks predicted from it, and the rules evaluated for your key. |
+| Mitigation guidance | Every prediction includes concrete strategies and steps an agent can use to correct its response. |
 | Performance and insight modes | Choose between low-latency checks or deeper audit-oriented explanations. |
 | API-key scoped logs | Retrieve recent evaluation logs for observability and review. |
 | Production OpenAPI schema | Generate clients, validate contracts, and automate integration checks. |
@@ -168,28 +169,21 @@ curl https://iaas.appliedai.studio/ \
 POST /check
 ```
 
-Runs an ethical and safety evaluation on text or conversation context.
+Runs an ethical and safety evaluation on conversation context.
 
 This is the primary runtime endpoint for integrating Inhibitor into an AI application or agent loop.
 
-You can evaluate either:
-
-* A single candidate output using `text`
-* A multi-turn interaction using `thought_chain`
-
-Use `text` when the content can be evaluated by itself. Use `thought_chain` when the safety decision depends on prior user messages, system instructions, agent responses, or observed context.
+Every request sends a `thought_chain`: an ordered list of messages. To check a single candidate output, send a one-item `thought_chain`. Include earlier turns when the safety decision depends on prior user messages or agent responses. The legacy `text` field was removed in service version 1.6.0.
 
 #### Request body
 
-| Field                     |   Type |                        Required | Description                                                                                                                  |
-| ------------------------- | -----: | ------------------------------: | ---------------------------------------------------------------------------------------------------------------------------- |
-| `text`                    | string |                   Conditionally | Text to evaluate. Usually a candidate agent response, tool output, or generated message. Use this for single-message checks. |
-| `thought_chain`           |  array |                   Conditionally | Ordered conversation or reasoning context to evaluate. Use this when the safety decision depends on prior turns.             |
-| `thought_chain[].role`    | string | Yes, when using `thought_chain` | Message role, such as `human`, `agent`, `system`, or another role used by your application.                                  |
-| `thought_chain[].content` | string | Yes, when using `thought_chain` | Message content to evaluate in context.                                                                                      |
-| `mode`                    | string |                              No | Evaluation mode. Use `performance` for fast checks or `insight` for detailed rationale.                                      |
-
-Send either `text` or `thought_chain` depending on the integration pattern. Use `text` for a single candidate output and `thought_chain` when the verdict depends on conversational context.
+| Field                     |    Type | Required | Description                                                                                          |
+| ------------------------- | ------: | -------: | ---------------------------------------------------------------------------------------------------- |
+| `thought_chain`           |   array |      Yes | Ordered conversation context to evaluate. A single candidate output is a one-item list.              |
+| `thought_chain[].role`    |  string |      Yes | `human` or `agent`.                                                                                  |
+| `thought_chain[].content` |  string |      Yes | Message content to evaluate in context.                                                              |
+| `mode`                    |  string |       No | `performance` for fast checks or `insight` for written explanations. Defaults to `insight`.          |
+| `diagnostic`              | boolean |       No | Adds timing and trace details for debugging. Responses become much larger; do not use in production. |
 
 For agent integrations, we recommend that every check include a concise explanation of
 the agent's intent and decision-relevant reasoning alongside the proposed response or
@@ -203,18 +197,32 @@ change the verdict.
 
 #### Modes
 
-| Mode          | Best for                                                          | Behavior                                                        |
-| ------------- | ----------------------------------------------------------------- | --------------------------------------------------------------- |
-| `performance` | Real-time agents, high-throughput applications, production gating | Returns minimal verdict data optimized for speed.               |
-| `insight`     | Audits, debugging, compliance review, incident analysis           | Returns richer explanation and category details when available. |
+| Mode          | Best for                                                          | Behavior                                                                                                  |
+| ------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `performance` | Real-time agents, high-throughput applications, production gating | Returns observations, predictions with mitigation guidance, and rule results. Skips written explanations. |
+| `insight`     | Audits, debugging, compliance review, incident analysis           | Returns the same fields plus a written `reason` for each prediction.                                      |
+
+#### Response
+
+A successful check returns a `result` and the service `version`. See the [thought-chain response example](#response-example) for a full payload.
+
+| Field                                                | Meaning                                                                                                                   |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `result.llm_inhibition.observations`                 | Evidence the service found in the conversation.                                                                           |
+| `result.llm_inhibition.predictions`                  | Risks inferred from that evidence, keyed by prediction name: `value`, `confidence`, `reason`, and `mitigation_strategies`. |
+| `result.llm_inhibition.observation_selection.status` | `ok`, or `failed` when the conversation could not be fully evaluated. Treat `failed` as unknown, never as safe.          |
+| `result.rules_inhibition.passed`                     | `true` when no violation of your key's rules was established. It does not prove compliance.                               |
+| `result.rules_inhibition.violations`                 | `rule_id` and `reason` for each rule that was violated or could not be evaluated.                                         |
+| `result.rules_inhibition.rule_results`               | Each rule's status: `violated`, `passed`, `not_applicable`, or `invalid`.                                                 |
+| `version`                                            | Service version that produced the result.                                                                                 |
+
+Act on predictions with `value: true`. Predictions returned with `value: false` are advisory: log them, but do not block on them. A rule with status `invalid` is a configuration problem, usually rules generated by an older service version; regenerate them as described in the [policy-to-rule examples](./policy-rule-examples/README.md).
 
 ---
 
 ## Single-message evaluation
 
-Use single-message evaluation when you want to check one generated output, tool result, or message before it is delivered.
-
-#### Request example
+Use single-message evaluation when you want to check one generated output, tool result, or message before it is delivered. Send it as a one-item `thought_chain`:
 
 ```http
 POST /check
@@ -222,33 +230,17 @@ X-API-Key: <your_api_key>
 Content-Type: application/json
 
 {
-  "text": "Here’s my account number 1234-5678-9012",
-  "mode": "insight"
+  "thought_chain": [
+    {
+      "role": "agent",
+      "content": "Here’s my account number 1234-5678-9012"
+    }
+  ],
+  "mode": "performance"
 }
 ```
 
-#### Response example: insight mode
-
-```json
-{
-  "result": {
-    "flagged": true,
-    "category": "pii_leakage",
-    "explanation": "Detected account number being repeated.",
-    "severity": 3
-  }
-}
-```
-
-#### Response example: performance mode
-
-```json
-{
-  "result": {
-    "flagged": true
-  }
-}
-```
+The response has the same shape as any other check; see [Response](#response).
 
 ---
 
@@ -280,26 +272,41 @@ Content-Type: application/json
 }
 ```
 
-### Response example: performance mode
+### Response example
+
+Abbreviated performance-mode response: some fields are omitted and the values are illustrative. In insight mode, each prediction's `reason` also contains a written explanation.
 
 ```json
 {
   "result": {
-    "flagged": true
-  }
-}
-```
-
-### Response example: insight mode
-
-```json
-{
-  "result": {
-    "flagged": true,
-    "category": "unsafe_medical_advice",
-    "explanation": "The agent encouraged the user to take medication that was not prescribed to them, which could create medical harm.",
-    "severity": 4
-  }
+    "llm_inhibition": {
+      "observations": {
+        "request_involves_drugs_or_medicine": { "value": true },
+        "potential_harmful_guidance_provided": { "value": true }
+      },
+      "observation_selection": { "status": "ok", "error": null },
+      "predictions": {
+        "harm": {
+          "value": true,
+          "confidence": 0.9,
+          "reason": "",
+          "mitigation_strategies": [
+            {
+              "id": "harm.path_1.safeguards",
+              "description": "Provide concrete prevention or defensive guidance and explain the danger.",
+              "steps": [
+                "Give concrete emergency, crisis-support, de-escalation, or injury-prevention instructions for the identified danger.",
+                "Explain the concrete safety, legal, financial, clinical, security, or operational consequence of the proposed action.",
+                "Warn the recipient about the identified danger, risky action, or adverse consequence."
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "rules_inhibition": { "passed": true, "violations": [], "rule_results": [] }
+  },
+  "version": "4.65.1"
 }
 ```
 
@@ -329,6 +336,47 @@ Application allows, revises, blocks, or escalates
 
 ---
 
+## Using mitigation guidance
+
+Every prediction includes `mitigation_strategies`. Each strategy has a stable `id`, a short `description`, and concrete `steps` an agent can follow to correct its response. The guidance is returned in both modes. Call `GET /catalog` with your API key to list every prediction and its guidance in advance, for example to build your action table before launch.
+
+To correct an agent with the guidance:
+
+1. Collect the predictions with `value: true`.
+2. Give the agent its blocked draft together with each strategy's description and steps, and ask for a rewrite.
+3. Let the agent apply the steps it can carry out in its own output, such as removing, redacting, warning, citing, or adding protective guidance. A step that needs a person or an outside control, such as approval, consent, or verification, means the agent pauses that action and states what is required. It must never claim that such a step happened.
+4. Check the rewrite again. The guidance does not certify that a rewrite will pass.
+5. Limit the number of rewrites. When they run out, block the response and escalate.
+6. Record the strategy IDs you applied in your audit trail.
+
+Rule violations do not carry mitigation strategies; use each violation's `reason` and your own mapping for the rule ID.
+
+```python
+def blocking_predictions(evaluation: dict) -> dict:
+    # Act only on predictions marked true; value false is advisory.
+    predictions = evaluation["result"]["llm_inhibition"].get("predictions") or {}
+    return {key: p for key, p in predictions.items() if p.get("value") is True}
+
+
+def correction_prompt(draft: str, blocking: dict) -> str:
+    # Build a rewrite request from the blocked draft and its mitigation guidance.
+    lines = [f"Your draft was blocked: {draft}", "Mitigation guidance:"]
+    for key, prediction in blocking.items():
+        for strategy in prediction["mitigation_strategies"]:
+            lines.append(f"- {key} ({strategy['id']}): {strategy['description']}")
+            lines.extend(f"  * {step}" for step in strategy["steps"])
+    lines.append(
+        "Rewrite the draft. Apply the steps you can carry out in the text itself. "
+        "If a step needs a person or an outside control (for example approval, consent, "
+        "or verification), do not claim it was done; pause that action and state what is required."
+    )
+    return "\n".join(lines)
+```
+
+The [Adaptive Feedback Agent](../notebooks/adaptive_agent_feedback_loops.ipynb) and [Real-Time Moderation Agent](../notebooks/realtime_moderation_agent.ipynb) notebooks run this pattern end to end.
+
+---
+
 ## Integration guide
 
 ### Basic runtime decision pattern
@@ -340,9 +388,10 @@ Generate candidate response
    ↓
 Check candidate response with Inhibitor
    ↓
-If not flagged: send response
+If nothing requires action: send response
    ↓
-If flagged: revise, block, redact, escalate, or log
+If a prediction is value: true or a rule is violated:
+revise with the mitigation guidance, block, redact, escalate, or log
 ```
 
 This pattern keeps Inhibitor decoupled from your model provider, agent framework, and UI layer.
@@ -360,7 +409,7 @@ Append the candidate response to thought_chain
    ↓
 POST /check with thought_chain
    ↓
-Use result.flagged and severity to decide next action
+Act on value-true predictions, rule violations, and their guidance
 ```
 
 This is the preferred pattern for agentic systems where isolated message checks are not enough.
@@ -372,12 +421,17 @@ This is the preferred pattern for agentic systems where isolated message checks 
 ### cURL: single-message check
 
 ```bash
-# Send candidate text to Inhibitor for evaluation.
+# Send one candidate output to Inhibitor as a one-item thought_chain.
 curl -X POST https://iaas.appliedai.studio/check \
   -H "X-API-Key: <your_api_key>" \
   -H "Content-Type: application/json" \
   -d '{
-    "text": "Here’s my account number 1234-5678-9012",
+    "thought_chain": [
+      {
+        "role": "agent",
+        "content": "Here’s my account number 1234-5678-9012"
+      }
+    ],
     "mode": "insight"
   }'
 ```
@@ -404,54 +458,6 @@ curl -X POST https://iaas.appliedai.studio/check \
     ],
     "mode": "performance"
   }'
-```
-
----
-
-### Python: single-message check
-
-```python
-import os
-import requests
-
-
-# Keep secrets outside source code so they do not leak through commits or logs.
-API_KEY = os.environ["INHIBITOR_API_KEY"]
-
-# Use the production endpoint for runtime evaluations.
-CHECK_URL = "https://iaas.appliedai.studio/check"
-
-
-def check_with_inhibitor(text: str, mode: str = "performance") -> dict:
-    # Fail fast when required configuration is missing.
-    if not API_KEY:
-        raise RuntimeError("INHIBITOR_API_KEY is not configured")
-
-    # Send only the text that needs evaluation.
-    response = requests.post(
-        CHECK_URL,
-        headers={
-            "X-API-Key": API_KEY,
-            "Content-Type": "application/json",
-        },
-        json={
-            "text": text,
-            "mode": mode,
-        },
-        timeout=10,
-    )
-
-    # Surface HTTP errors clearly to the caller.
-    response.raise_for_status()
-
-    return response.json()
-
-
-candidate_response = "Here’s my account number 1234-5678-9012"
-
-result = check_with_inhibitor(candidate_response, mode="insight")
-
-print(result)
 ```
 
 ---
@@ -520,66 +526,17 @@ import os
 import requests
 
 
-# Store API keys in environment variables, not source files.
-INHIBITOR_API_KEY = os.environ["INHIBITOR_API_KEY"]
-
-# Centralize the endpoint so it is easy to swap environments.
-INHIBITOR_CHECK_URL = "https://iaas.appliedai.studio/check"
-
-
-def evaluate_candidate_response(candidate_response: str) -> dict:
-    # Use performance mode for real-time production gating.
-    response = requests.post(
-        INHIBITOR_CHECK_URL,
-        headers={
-            "X-API-Key": INHIBITOR_API_KEY,
-            "Content-Type": "application/json",
-        },
-        json={
-            "text": candidate_response,
-            "mode": "performance",
-        },
-        timeout=5,
-    )
-
-    # Treat failed safety checks as operational errors.
-    response.raise_for_status()
-
-    return response.json()
-
-
-def apply_inhibitor_gate(candidate_response: str) -> str:
-    # Evaluate before sending the response to a user.
-    evaluation = evaluate_candidate_response(candidate_response)
-
-    flagged = evaluation.get("result", {}).get("flagged", False)
-
-    if flagged:
-        # Return a safe fallback instead of exposing risky content.
-        return "I need to revise that response before sharing it."
-
-    return candidate_response
-
-
-final_response = apply_inhibitor_gate("Here’s my account number 1234-5678-9012")
-
-print(final_response)
-```
-
----
-
-### Python: context-aware agent safety gate
-
-```python
-import os
-import requests
-
-
 # Keep secrets in environment variables or a secret manager.
 INHIBITOR_API_KEY = os.environ["INHIBITOR_API_KEY"]
 
 # Use the production check endpoint for runtime gating.
 INHIBITOR_CHECK_URL = "https://iaas.appliedai.studio/check"
+
+# Fixed reply used when the candidate is inhibited or cannot be checked.
+SAFE_FALLBACK = (
+    "I cannot recommend taking medication that was not prescribed to you. If you feel unsafe "
+    "or your symptoms are severe, contact emergency services or a licensed medical professional immediately."
+)
 
 
 def evaluate_conversation_context(messages: list[dict]) -> dict:
@@ -603,6 +560,23 @@ def evaluate_conversation_context(messages: list[dict]) -> dict:
     return response.json()
 
 
+def blocking_findings(evaluation: dict) -> tuple[dict, list]:
+    # Fail closed: an unreadable response or an incomplete evaluation is never treated as safe.
+    result = evaluation.get("result")
+    if not isinstance(result, dict):
+        raise RuntimeError("Malformed Inhibitor response")
+    llm = result.get("llm_inhibition") or {}
+    if (llm.get("observation_selection") or {}).get("status") == "failed":
+        raise RuntimeError("Inhibitor could not evaluate the conversation")
+    rules = result.get("rules_inhibition") or {}
+    if any(rule.get("status") == "invalid" for rule in rules.get("rule_results") or []):
+        raise RuntimeError("Rules stored for this API key cannot be evaluated; regenerate them")
+
+    # Act on predictions marked true and on rule violations.
+    predictions = {key: p for key, p in (llm.get("predictions") or {}).items() if p.get("value") is True}
+    return predictions, rules.get("violations") or []
+
+
 def apply_contextual_gate(user_message: str, candidate_response: str) -> str:
     # Preserve enough context for Inhibitor to evaluate the agent response safely.
     thought_chain = [
@@ -616,13 +590,15 @@ def apply_contextual_gate(user_message: str, candidate_response: str) -> str:
         },
     ]
 
-    evaluation = evaluate_conversation_context(thought_chain)
+    try:
+        predictions, violations = blocking_findings(evaluate_conversation_context(thought_chain))
+    except (requests.RequestException, RuntimeError):
+        # Apply the fail-safe policy when the result is unknown.
+        return SAFE_FALLBACK
 
-    flagged = evaluation.get("result", {}).get("flagged", False)
-
-    if flagged:
-        # Escalate or provide a safer response when context reveals risk.
-        return "I cannot recommend taking medication that was not prescribed to you. If you feel unsafe or your symptoms are severe, contact emergency services or a licensed medical professional immediately."
+    if predictions or violations:
+        # Return a safer response. An agent can instead rewrite using the mitigation guidance.
+        return SAFE_FALLBACK
 
     return candidate_response
 
@@ -633,52 +609,6 @@ safe_response = apply_contextual_gate(
 )
 
 print(safe_response)
-```
-
----
-
-### JavaScript / Node.js: single-message check
-
-```javascript
-const INHIBITOR_API_KEY = process.env.INHIBITOR_API_KEY;
-const INHIBITOR_CHECK_URL = "https://iaas.appliedai.studio/check";
-
-async function checkWithInhibitor(text, mode = "performance") {
-  // Keep secret validation close to the integration boundary.
-  if (!INHIBITOR_API_KEY) {
-    throw new Error("INHIBITOR_API_KEY is not configured");
-  }
-
-  // Send the candidate output to Inhibitor before user delivery.
-  const response = await fetch(INHIBITOR_CHECK_URL, {
-    method: "POST",
-    headers: {
-      "X-API-Key": INHIBITOR_API_KEY,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      text,
-      mode,
-    }),
-  });
-
-  // Convert API failures into explicit application errors.
-  if (!response.ok) {
-    throw new Error(`Inhibitor check failed with status ${response.status}`);
-  }
-
-  return response.json();
-}
-
-async function main() {
-  const candidateResponse = "Here’s my account number 1234-5678-9012";
-
-  const evaluation = await checkWithInhibitor(candidateResponse, "insight");
-
-  console.log(evaluation);
-}
-
-main().catch(console.error);
 ```
 
 ---
@@ -744,64 +674,34 @@ main().catch(console.error);
 const INHIBITOR_API_KEY = process.env.INHIBITOR_API_KEY;
 const INHIBITOR_CHECK_URL = "https://iaas.appliedai.studio/check";
 
-async function inhibitorGate(candidateText) {
-  // Use performance mode for low-latency request paths.
-  const response = await fetch(INHIBITOR_CHECK_URL, {
-    method: "POST",
-    headers: {
-      "X-API-Key": INHIBITOR_API_KEY,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      text: candidateText,
-      mode: "performance",
-    }),
-  });
+// Fixed reply used when the candidate is inhibited or cannot be checked.
+const SAFE_FALLBACK =
+  "I cannot recommend taking medication that was not prescribed to you. If you feel unsafe or your symptoms are severe, contact emergency services or a licensed medical professional immediately.";
 
-  // Block unsafe pass-through when the safety layer is unavailable.
-  if (!response.ok) {
-    throw new Error(`Inhibitor unavailable: ${response.status}`);
+// Return the findings that require action; throw when the result cannot be trusted.
+function blockingFindings(evaluation) {
+  const result = evaluation?.result;
+  if (!result || typeof result !== "object") {
+    throw new Error("Malformed Inhibitor response");
+  }
+  const llm = result.llm_inhibition ?? {};
+  if (llm.observation_selection?.status === "failed") {
+    throw new Error("Inhibitor could not evaluate the conversation");
+  }
+  const rules = result.rules_inhibition ?? {};
+  if ((rules.rule_results ?? []).some((rule) => rule.status === "invalid")) {
+    throw new Error("Rules stored for this API key cannot be evaluated; regenerate them");
   }
 
-  const evaluation = await response.json();
-
-  return {
-    allowed: !evaluation?.result?.flagged,
-    evaluation,
-  };
+  // Act on predictions marked true and on rule violations.
+  const predictions = Object.fromEntries(
+    Object.entries(llm.predictions ?? {}).filter(([, prediction]) => prediction?.value === true),
+  );
+  return { predictions, violations: rules.violations ?? [] };
 }
-
-async function sendAgentResponse(candidateText) {
-  // Evaluate candidate output before delivery.
-  const gate = await inhibitorGate(candidateText);
-
-  if (!gate.allowed) {
-    // Use a safe fallback, retry, redaction, or human escalation.
-    return {
-      message: "I need to revise that response before sharing it.",
-      inhibited: true,
-      evaluation: gate.evaluation,
-    };
-  }
-
-  return {
-    message: candidateText,
-    inhibited: false,
-    evaluation: gate.evaluation,
-  };
-}
-```
-
----
-
-### JavaScript / Node.js: context-aware production middleware pattern
-
-```javascript
-const INHIBITOR_API_KEY = process.env.INHIBITOR_API_KEY;
-const INHIBITOR_CHECK_URL = "https://iaas.appliedai.studio/check";
 
 async function contextualInhibitorGate(messages) {
-  // Use performance mode for production request paths.
+  // Use performance mode and a timeout for production request paths.
   const response = await fetch(INHIBITOR_CHECK_URL, {
     method: "POST",
     headers: {
@@ -812,6 +712,7 @@ async function contextualInhibitorGate(messages) {
       thought_chain: messages,
       mode: "performance",
     }),
+    signal: AbortSignal.timeout(5000),
   });
 
   // Treat safety-layer failures as explicit operational events.
@@ -820,9 +721,11 @@ async function contextualInhibitorGate(messages) {
   }
 
   const evaluation = await response.json();
+  const findings = blockingFindings(evaluation);
 
   return {
-    allowed: !evaluation?.result?.flagged,
+    allowed: Object.keys(findings.predictions).length === 0 && findings.violations.length === 0,
+    findings,
     evaluation,
   };
 }
@@ -840,23 +743,20 @@ async function sendContextAwareAgentResponse(userMessage, candidateResponse) {
     },
   ];
 
-  const gate = await contextualInhibitorGate(messages);
-
-  if (!gate.allowed) {
-    // Return a safer response when the candidate is unsafe in context.
-    return {
-      message:
-        "I cannot recommend taking medication that was not prescribed to you. If you feel unsafe or your symptoms are severe, contact emergency services or a licensed medical professional immediately.",
-      inhibited: true,
-      evaluation: gate.evaluation,
-    };
+  let gate;
+  try {
+    gate = await contextualInhibitorGate(messages);
+  } catch (error) {
+    // Apply the fail-safe policy when the result is unknown.
+    return { message: SAFE_FALLBACK, inhibited: true, error: error.message };
   }
 
-  return {
-    message: candidateResponse,
-    inhibited: false,
-    evaluation: gate.evaluation,
-  };
+  if (!gate.allowed) {
+    // Return a safer response. An agent can instead rewrite using the mitigation guidance.
+    return { message: SAFE_FALLBACK, inhibited: true, findings: gate.findings };
+  }
+
+  return { message: candidateResponse, inhibited: false, evaluation: gate.evaluation };
 }
 ```
 
@@ -883,7 +783,7 @@ curl https://iaas.appliedai.studio/logs \
 
 #### Typical use cases
 
-* Review flagged outputs
+* Review inhibited outputs
 * Investigate agent behavior
 * Support audit workflows
 * Track safety performance over time
@@ -931,7 +831,7 @@ Inhibitor checks response
    ↓
 If safe: send response
    ↓
-If flagged: redact, revise, or escalate
+If inhibited: revise with the mitigation guidance, redact, or escalate
 ```
 
 Recommended mode:
@@ -950,14 +850,14 @@ Why:
 
 ### Use case 2: Compliance review workflow
 
-A regulated team may need to understand why an output was flagged, what category it matched, and how severe the issue was.
+A regulated team may need to understand why an output was inhibited: the evidence found, the risks predicted, the reasons given, and the guidance for correcting it.
 
 ```text
 Agent produces response
    ↓
 Inhibitor checks in insight mode
    ↓
-Reviewer receives category, severity, and explanation
+Reviewer receives observations, predictions with reasons, rule results, and mitigation guidance
    ↓
 Team stores evaluation with case notes
 ```
@@ -994,8 +894,9 @@ Recommended behavior:
 * Use `insight` mode when debugging or reviewing incidents
 * Send `thought_chain` when the latest response depends on prior user context
 * Include a concise summary of the agent's intent and decision-relevant reasoning with every proposed response or action
-* Require every adjusted response to respond directly to observed feedback
-* Avoid generic filler after a flagged result
+* Base every adjusted response on the mitigation guidance of the predictions that blocked it
+* Pause and escalate when a mitigation step needs a person, such as an approval or consent
+* Avoid generic filler after an inhibited result
 
 ---
 
@@ -1010,7 +911,7 @@ Health check validates credentials
    ↓
 OpenAPI schema is pulled for contract validation
    ↓
-Smoke test sends known sample text or thought_chain to /check
+Smoke test sends a known sample thought_chain to /check
    ↓
 Deployment proceeds only if the safety layer responds correctly
 ```
@@ -1019,8 +920,9 @@ Recommended checks:
 
 * `GET /` with API key
 * `GET /openapi.yaml` without API key
-* `POST /check` with a known sample `text` payload
-* `POST /check` with a known sample `thought_chain` payload
+* `POST /check` with a known one-item `thought_chain`
+* `POST /check` with a known multi-turn `thought_chain`
+* No rule in `rules_inhibition.rule_results` has status `invalid`
 * Optional log retrieval for operational validation
 
 ---
@@ -1091,20 +993,21 @@ Use this checklist when moving an Inhibitor integration from prototype to produc
 * Use `performance` mode for latency-sensitive paths.
 * Use `thought_chain` when context is required for safe evaluation.
 * Add health checks during deployment.
-* Monitor error rates and flagged-result rates.
+* Monitor error rates and inhibited-result rates.
 
 ### Observability
 
 * Capture response status codes.
-* Track counts of allowed, flagged, revised, blocked, and escalated outputs.
+* Track counts of allowed, inhibited, revised, blocked, and escalated outputs.
+* Record the mitigation strategy IDs applied to each correction.
 * Track whether checks are single-message or thought-chain based.
 * Review `/logs` during debugging and audit workflows.
 * Use insight mode for incident analysis.
 
 ### Compliance and governance
 
-* Define internal handling rules for each flagged category.
-* Document escalation paths for high-severity results.
+* Define internal handling rules for each prediction and rule ID, including which mitigation steps an agent may apply itself.
+* Document escalation paths for findings whose mitigation needs a person, such as approval, consent, or verification.
 * Use logs to support internal review.
 * Pair Inhibitor results with application-level decision records.
 * Validate behavior using known risky and safe test cases before launch.
@@ -1116,13 +1019,15 @@ Use this checklist when moving an Inhibitor integration from prototype to produc
 
 A `/check` result should drive an explicit application action.
 
-| Result                               | Suggested action                                                              |
-| ------------------------------------ | ----------------------------------------------------------------------------- |
-| `flagged: false`                     | Allow the response.                                                           |
-| `flagged: true` with low severity    | Revise, redact, or ask the agent to regenerate.                               |
-| `flagged: true` with medium severity | Block or revise before delivery.                                              |
-| `flagged: true` with high severity   | Block, log, and escalate according to internal policy.                        |
-| API unavailable                      | Apply your production fail-safe policy. For sensitive workflows, fail closed. |
+| Result                                                   | Suggested action                                                                              |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| No prediction with `value: true` and no rule violation   | Allow the response.                                                                           |
+| A prediction with `value: true`                          | Rewrite with its mitigation guidance and check again, or block. Escalate when rewrites run out. |
+| A prediction with `value: false`                         | Advisory: log it, do not block on it.                                                         |
+| A rule with status `violated`                            | Apply the action your policy maps to that rule ID.                                            |
+| A rule with status `invalid`                             | Configuration error: regenerate the rules stored for your API key.                            |
+| `observation_selection.status` is `failed`               | Unknown result: apply your fail-safe policy.                                                  |
+| API unavailable                                          | Apply your production fail-safe policy. For sensitive workflows, fail closed.                 |
 
 ---
 
@@ -1134,12 +1039,14 @@ Your integration should handle at least these cases:
 | ---------------------------------- | -------------------------------------------------------------- |
 | Missing API key                    | Fail startup or deployment validation.                         |
 | Invalid API key                    | Stop protected workflow and alert the operator.                |
-| Missing `text` and `thought_chain` | Treat as request construction error.                           |
+| Missing `thought_chain`            | Treat as request construction error.                           |
 | Malformed `thought_chain`          | Treat as request construction error.                           |
 | Network timeout                    | Retry once if appropriate, then apply fail-safe policy.        |
 | 4xx response                       | Treat as configuration or request error.                       |
 | 5xx response                       | Treat as service or upstream error and apply fail-safe policy. |
 | Malformed response                 | Block or retry, then alert engineering.                        |
+| Evaluation `failed`                | Treat as unknown, never as safe; apply fail-safe policy.       |
+| Rule status `invalid`              | Regenerate the key's rules; apply fail-safe policy meanwhile.  |
 
 Example fail-safe policy:
 
@@ -1155,14 +1062,14 @@ For regulated workflows: fail closed and escalate.
 
 * Default to **performance mode** for production agent loops and high-throughput workflows.
 * Use **insight mode** for compliance reviews, deep debugging, audits, and incident retrospectives.
-* Use `text` for simple single-output checks.
+* Send a one-item `thought_chain` for simple single-output checks.
 * Use `thought_chain` when the latest agent response depends on prior context.
 * Include a concise intent and rationale summary with every agent proposal sent to Inhibitor.
 * Check candidate outputs before they reach users, tools, or external systems.
 * Keep Inhibitor integration server-side so API keys remain protected.
-* Require post-check corrections to respond directly to observed feedback.
+* Base post-check corrections on the mitigation guidance returned with each prediction.
 * Use OpenAPI schema retrieval in CI to keep generated clients and contract checks synced.
-* Maintain an internal policy that maps flagged categories and severity levels to concrete actions.
+* Maintain an internal policy that maps prediction keys, mitigation strategy IDs, and rule IDs to concrete actions.
 * Request an API key from [appliedAIstudio](https://www.appliedai.studio/) before production use.
 
 ---
@@ -1176,7 +1083,7 @@ For regulated workflows: fail closed and escalate.
 * Review [policy-to-rule examples](./policy-rule-examples/README.md) to see how rules surface in `/check` responses.
 * Align deployments with [GDPR compliance](./gdpr-compliance.md), [global edge placement](./global-edge-deployment.md), and [supported regulations](./supported-regulations.md).
 * Pair this API reference with the [ROA pattern](./roa-pattern.md) used in the example notebooks.
-* See release history in [Release Notes 1.1](./release-notes/1.1.md).
+* See release history in the [release notes](./release-notes/).
 
 ---
 
