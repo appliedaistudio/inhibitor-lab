@@ -56,6 +56,7 @@ Subject to privacy and retention rules, a useful record may include:
 - redacted input and output, or hashes that prove integrity;
 - observation and prediction keys;
 - failed rule IDs and reasons;
+- mitigation strategy IDs the agent applied, and any steps escalated to a person;
 - dependency and selector status;
 - the application's final action and any human override; and
 - latency, errors, and timeouts.
@@ -71,7 +72,9 @@ provide an incremental session cursor. The application must store and send the w
 wants checked. A summary can hide an attack, so validate summaries before relying on
 them.
 
-Rule failures also do not have a built-in severity field. Decide who can access records,
+Each rule result has a status of `violated`, `passed`, `not_applicable`, or `invalid`;
+`passed` means no violation was established, not that compliance was proven. Rule failures
+also do not have a built-in severity field. Decide who can access records,
 how long to keep them, where they live, how to delete them, and how to detect changes
 before storing real conversations or personal data.
 
@@ -79,7 +82,9 @@ before storing real conversations or personal data.
 
 Inhibiting an agent does not always have to end in a hard refusal. Keep an
 application-owned table that maps stable rule IDs to risk levels and next steps.
-High-risk or uncertain cases can pause the action and ask a person to review it.
+High-risk or uncertain cases can pause the action and ask a person to review it. Route any
+mitigation step that only a person can satisfy, such as an approval, consent, or
+verification, the same way; an agent must not claim such a step happened.
 
 Give the reviewer a short, redacted reason and only the context they need. Plan for what
 happens when no reviewer is available, the queue is long, the connection drops, or the

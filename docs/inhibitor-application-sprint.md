@@ -57,7 +57,7 @@ Now we activate the Inhibitor. Every reasoning step is checked in real time. Bad
 
 **Implementation default:** Start with `performance` mode for most runtime checks. Only switch a step (or workflow) to `insight` mode when you need expanded rationale for audits, debugging, or post-incident review.
 
-**Response contract:** After each inhibitor observation, require the agent to respond directly to the feedback in concrete terms (for example: revised action, blocked action, or requested clarification). Avoid courtesy filler so correction signals remain clear and machine-reviewable.
+**Response contract:** After each inhibitor observation, require the agent to respond directly to the feedback in concrete terms (for example: revised action, blocked action, or requested clarification). Base each correction on the mitigation guidance returned with the flagged predictions. Avoid courtesy filler so correction signals remain clear and machine-reviewable.
 
 *Example reference: See how the Inhibitor layer interacts with agent decisions in the example notebooks—especially where scoring and annotations are shown.*
 
@@ -111,6 +111,6 @@ This isn’t just a handoff. It’s a release with eyes wide open. The agent ent
 - **Connect policy to code:** Use the [policy-to-rule examples](./policy-rule-examples/README.md) and [Inhibitor API](./inhibitor-api.md) to wire enforcement into your build.
 - **Audit and compliance:** Cross-check deployments with [GDPR guidance](./gdpr-compliance.md), [global edge deployment](./global-edge-deployment.md), and the latest [supported regulations](./supported-regulations.md).
 - **See outcomes in the field:** Review the [healthcare case impact report](./case-studies/healthcare-case-impact.md) to see how inhibition reduced review time, critical errors, and audit friction in production.
-- **Stay current:** Review [Release Notes 1.1](./release-notes/1.1.md) for changes to onboarding, demos, and the supporting documentation.
+- **Stay current:** Review the [release notes](./release-notes/) for changes to onboarding, demos, and the supporting documentation.
 
 ---
