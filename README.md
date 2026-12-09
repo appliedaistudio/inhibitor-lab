@@ -1,5 +1,5 @@
 [
-![Inhibitor hero banner](docs/assets/images/inhibitor-hero.jpg)
+![Inhibitor hero banner](docs/assets/images/inhibitor-hero.svg)
 ](docs/inhibitor-application-sprint.md)
 
 # inhibitor-lab
