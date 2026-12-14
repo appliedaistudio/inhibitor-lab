@@ -90,7 +90,7 @@ Start with the [benchmark lifecycle guide](benchmarks/README.md). [Supported ben
 - **Case studies** – See how the inhibitor performs in production with the [healthcare case impact report](docs/case-studies/healthcare-case-impact.md).
 - **Policy to runtime** – Trace how written policies become DILL rules in the [policy-to-rule examples](docs/policy-rule-examples/README.md), then compare enforcement outcomes in the [API reference](docs/inhibitor-api.md) and [supported regulations](docs/supported-regulations.md).
 - **Governance and compliance** – Pair [GDPR guidance](docs/gdpr-compliance.md) with [global edge deployment](docs/global-edge-deployment.md) and zoom out to the [ethical inference theory](docs/ethical-inference-theory.md) that underpins the system.
-- **Change history** – Start with the [Inhibitor Service 4.45.1 release notes](docs/release-notes/4.45.1.md) for the evidence pipeline and rule changes, then review [release notes 3.1.10](docs/release-notes/3.1.10.md) for agent intent guidance.
+- **Change history** – Start with the [Inhibitor Service 4.65.1 release notes](docs/release-notes/4.65.1.md) for mitigation guidance and the updated notebooks, then review [release notes 4.45.1](docs/release-notes/4.45.1.md) for the evidence pipeline and rule changes.
 
 ---
 
