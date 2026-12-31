@@ -1,6 +1,6 @@
 # Inhibitor Application Sprint
 
-[![Inhibitor hero banner](./assets/images/inhibitor-hero.jpg)](https://www.appliedai.studio/iaas)
+[![Inhibitor Application Sprint in five phases: Define the Inhibitions, Build the Agent, Plug in the Conscience, Challenge the Agent, Launch into Live Use](./assets/images/inhibitor-application-sprint.svg)](https://www.appliedai.studio/iaas)
 
 ---
 
